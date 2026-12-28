@@ -1,0 +1,343 @@
+namespace android_updater_kit
+
+/// Why an update stopped.
+@derive(Copy, Eq)
+pub enum Reason {
+    /// The download did not finish.
+    Network,
+    /// The device is out of space.
+    Storage,
+    /// The download differs from what the release promised.
+    Damaged,
+    /// The package is not a newer version of this app from the same signer.
+    Rejected,
+    /// Device policy or a security scanner refused it.
+    Blocked,
+    /// The device cannot run it, or the app lacks the key to open it.
+    Incompatible,
+    /// Android refused without giving one of the causes above.
+    System,
+}
+
+/// Starting the native Android updater failed.
+@derive(Copy, Eq)
+pub enum StartError {
+    /// This process already started an updater.
+    AlreadyStarted,
+    /// Not running on Android.
+    NotSupported,
+    /// Java threw. Check that the APK includes the updater classes and MANIFEST_URL meta-data.
+    JavaFailed,
+    /// The JavaVM or Activity handle was null.
+    InvalidArgs,
+}
+
+/// One paragraph or list item of the release notes, as plain text without line breaks.
+@derive(Eq)
+pub enum Note {
+    /// Text that stands on its own.
+    Paragraph(str),
+    /// An item of a list. Draw its bullet, which the text does not contain.
+    Item(str),
+}
+
+pub fn Note.text(n: Note) -> str {
+    match n {
+        .Paragraph(t) => t.clone()
+        .Item(t) => t.clone()
+    }
+}
+
+pub fn Note.is_item(n: Note) -> bool {
+    match n {
+        .Paragraph(_) => false
+        .Item(_) => true
+    }
+}
+
+pub fn Note.to_line(n: Note) -> str {
+    match n {
+        .Paragraph(t) => t.clone()
+        .Item(t) => "• ${t}"
+    }
+}
+
+/// What changed in a release, in order. Always contains at least one non-blank note.
+@derive(Eq)
+pub struct Notes {
+    pub items: Vec<Note>
+}
+
+fn trim_bounds(bytes: [u8], start_in: u64, end_in: u64) -> (u64, u64) {
+    let s = start_in
+    let e = end_in
+    while s < e && bytes[s] <= 0x20u8 {
+        s += 1u64
+    }
+    while e > s && bytes[e - 1u64] <= 0x20u8 {
+        e -= 1u64
+    }
+    (s, e)
+}
+
+fn slice_to_str(bytes: [u8], s: u64, e: u64) -> str {
+    if e <= s { return "" }
+    let out: Vec<u8> = Vec.with_capacity(e - s)
+    for i in s..e {
+        out.push(bytes[i])
+    }
+    std.text.from_utf8(out) ?? ""
+}
+
+/// Reads the notes of a release manifest: a line for each note, with `•`
+/// before a list item. Returns `.None` if no text is there.
+/// Matches `Note.java` and `src/notes.rs` (`tests/notes/`).
+pub fn Notes.parse(text: str) -> Option<Notes> {
+    let raw = std.bytes.of_str(text)
+    let b = raw.view_of()
+    let len = b.len()
+    let items: Vec<Note> = Vec.with_capacity(8u64)
+    let line_start: u64 = 0u64
+    let i: u64 = 0u64
+    while i <= len {
+        let at_end = i == len
+        if at_end || b[i] == 0x0Au8 {
+            let (s0, e0) = trim_bounds(b, line_start, i)
+            if e0 > s0 {
+                // UTF-8 encoding of '•' (U+2022) is 0xE2 0x80 0xA2.
+                let is_bullet = (e0 - s0) >= 3u64
+                    && b[s0] == 0xE2u8
+                    && b[s0 + 1u64] == 0x80u8
+                    && b[s0 + 2u64] == 0xA2u8
+                if is_bullet {
+                    let (s1, e1) = trim_bounds(b, s0 + 3u64, e0)
+                    if e1 > s1 {
+                        items.push(Note.Item(slice_to_str(b, s1, e1)))
+                    }
+                } else {
+                    items.push(Note.Paragraph(slice_to_str(b, s0, e0)))
+                }
+            }
+            line_start = i + 1u64
+        }
+        i += 1u64
+    }
+    if items.len() == 0u64 {
+        .None
+    } else {
+        .Some(Notes { items: move items })
+    }
+}
+
+/// Formats notes back to the manifest line format, with `• ` before list items.
+pub fn Notes.format(notes: Notes) -> str {
+    let out = ""
+    let first = true
+    for n in notes.items {
+        let line = n.to_line()
+        if first {
+            out = line
+            first = false
+        } else {
+            out = "${out}\n${line}"
+        }
+    }
+    out
+}
+
+/// A release that can replace the running app.
+@derive(Eq)
+pub struct Update {
+    /// The version name shown to people, such as `1.4.0`.
+    pub version: str = ""
+    /// What changed. Show all of it with `State.Available`. `.None` only when notes are absent.
+    pub notes: Option<Notes> = .None
+    /// Size of the download in bytes (patch or whole APK).
+    pub size: u64 = 0u64
+}
+
+/// What the app should show. Available on every platform.
+@derive(Eq)
+pub enum State {
+    /// Nothing: no release is known, and nobody asked for a check.
+    Idle,
+    /// Offer the update.
+    Available(Update),
+    /// Android has to allow installs from this app first.
+    Permission(Update),
+    /// Receiving the package.
+    Downloading { update: Update, done: u64 },
+    /// Android is replacing the app, which closes it. Cannot be cancelled.
+    Installing(Update),
+    /// Android is asking the user to confirm.
+    Confirming(Update),
+    /// The update stopped. `install` tries again.
+    Failed { update: Update, reason: Reason },
+    /// Looking for a release because the app called `check`.
+    Checking,
+    /// That check found nothing newer.
+    Current,
+    /// That check got no usable answer.
+    Unreachable,
+}
+
+pub fn State.has_update(s: State) -> bool {
+    match s {
+        .Idle | .Checking | .Current | .Unreachable => false
+        _ => true
+    }
+}
+
+pub fn State.update_version(s: State) -> Option<str> {
+    match s {
+        .Available(u) => .Some(u.version.clone())
+        .Permission(u) => .Some(u.version.clone())
+        .Downloading { update, .. } => .Some(update.version.clone())
+        .Installing(u) => .Some(u.version.clone())
+        .Confirming(u) => .Some(u.version.clone())
+        .Failed { update, .. } => .Some(update.version.clone())
+        _ => .None
+    }
+}
+
+pub fn decode_reason(reason: i32) -> Reason {
+    if reason == 1 { return .Network }
+    if reason == 2 { return .Storage }
+    if reason == 3 { return .Damaged }
+    if reason == 4 { return .Rejected }
+    if reason == 5 { return .Blocked }
+    if reason == 6 { return .Incompatible }
+    .System
+}
+
+/// Decode `State.Kind` and `State.Reason` ordinals from `State.java`.
+/// Keep in the exact same order as `State.java` and `src/state.rs`.
+pub fn decode_state(
+    kind: i32,
+    reason: i32,
+    done: i64,
+    size: i64,
+    version: str,
+    raw_notes: str,
+) -> State {
+    let size_u = if size > 0i64 { size.to_u64() } else { 0u64 }
+    let done_u = if done > 0i64 { done.to_u64() } else { 0u64 }
+    let update = Update {
+        version: version.clone(),
+        notes: Notes.parse(raw_notes),
+        size: size_u,
+    }
+    if kind == 1 { return State.Available(move update) }
+    if kind == 2 { return State.Permission(move update) }
+    if kind == 3 { return State.Downloading { update: move update, done: done_u } }
+    if kind == 4 { return State.Installing(move update) }
+    if kind == 5 { return State.Confirming(move update) }
+    if kind == 6 { return State.Failed { update: move update, reason: decode_reason(reason) } }
+    if kind == 7 { return State.Checking }
+    if kind == 8 { return State.Current }
+    if kind == 9 { return State.Unreachable }
+    State.Idle
+}
+
+@repr(C)
+@derive(Copy)
+pub struct SnapshotHeader {
+    pub revision: u64 = 0u64
+    pub kind: i32 = 0
+    pub reason: i32 = 0
+    pub done: i64 = 0i64
+    pub size: i64 = 0i64
+    pub version_len: u32 = 0u32
+    pub notes_len: u32 = 0u32
+}
+
+extern service NativeUpdater {
+    fn start(vm: u64, activity: u64) -> u32 = "android_updater_start"
+    fn is_started() -> u32 = "android_updater_is_started"
+    fn check() = "android_updater_check"
+    fn check_every(interval_ms: u64) = "android_updater_check_every"
+    fn install() = "android_updater_install"
+    fn cancel() = "android_updater_cancel"
+    fn revision() -> u64 = "android_updater_revision"
+    fn snapshot(mut hdr: SnapshotHeader, mut ver: [u8], mut notes: [u8]) -> u64 = "android_updater_snapshot"
+}
+
+/// Start the Android updater without checking the network.
+/// `vm` is the process `JavaVM*` and `activity` is the `Activity` JNI reference.
+pub fn start(vm: u64, activity: u64) -> Result<(), StartError> needs { NativeUpdater } {
+    let rc = NativeUpdater.start(vm, activity)
+    if rc == 0u32 { return .Ok(()) }
+    if rc == 1u32 { return .Err(.AlreadyStarted) }
+    if rc == 2u32 { return .Err(.NotSupported) }
+    if rc == 4u32 { return .Err(.InvalidArgs) }
+    .Err(.JavaFailed)
+}
+
+/// Returns true once `start` has succeeded on Android.
+pub fn is_started() -> bool needs { NativeUpdater } {
+    NativeUpdater.is_started() != 0u32
+}
+
+/// Check once, now. Reports `Checking`, then `Available`, `Current`, or `Unreachable`.
+pub fn check() needs { NativeUpdater } {
+    NativeUpdater.check()
+}
+
+/// Check no more often than `interval_ms` milliseconds. Pass `0` to disable scheduled checks.
+pub fn check_every(interval_ms: u64) needs { NativeUpdater } {
+    NativeUpdater.check_every(interval_ms)
+}
+
+/// Take the next step towards installing the offered release.
+pub fn install() needs { NativeUpdater } {
+    NativeUpdater.install()
+}
+
+/// Stop and go back to offering the update. No effect while Android is installing.
+pub fn cancel() needs { NativeUpdater } {
+    NativeUpdater.cancel()
+}
+
+/// Monotonic counter incremented every time Java reports a new state.
+pub fn revision() -> u64 needs { NativeUpdater } {
+    NativeUpdater.revision()
+}
+
+fn bytes_prefix_to_str(buf: [u8], count: u32) -> str {
+    let n = count.to_u64()
+    let cap = buf.len()
+    let clamped = if n > cap { cap } else { n }
+    if clamped == 0u64 { return "" }
+    let out: Vec<u8> = Vec.with_capacity(clamped)
+    for i in 0u64..clamped {
+        out.push(buf[i])
+    }
+    std.text.from_utf8(out) ?? ""
+}
+
+/// Read the latest updater state snapshot.
+pub fn state() -> State needs { NativeUpdater } {
+    let hdr = SnapshotHeader {}
+    let ver_buf: [u8; 256] = [0u8; 256]
+    let notes_buf: [u8; 16384] = [0u8; 16384]
+    let _ = NativeUpdater.snapshot(mut hdr, mut ver_buf, mut notes_buf)
+    let ver = bytes_prefix_to_str(ver_buf, hdr.version_len)
+    let notes = bytes_prefix_to_str(notes_buf, hdr.notes_len)
+    decode_state(hdr.kind, hdr.reason, hdr.done, hdr.size, ver, notes)
+}
+
+/// Poll for a newer state since `last_rev`. Returns `.None` without locking when unchanged.
+pub fn poll(mut last_rev: u64) -> Option<State> needs { NativeUpdater } {
+    let cur = NativeUpdater.revision()
+    if cur == last_rev {
+        return .None
+    }
+    let hdr = SnapshotHeader {}
+    let ver_buf: [u8; 256] = [0u8; 256]
+    let notes_buf: [u8; 16384] = [0u8; 16384]
+    let actual = NativeUpdater.snapshot(mut hdr, mut ver_buf, mut notes_buf)
+    last_rev = actual
+    let ver = bytes_prefix_to_str(ver_buf, hdr.version_len)
+    let notes = bytes_prefix_to_str(notes_buf, hdr.notes_len)
+    .Some(decode_state(hdr.kind, hdr.reason, hdr.done, hdr.size, ver, notes))
+}

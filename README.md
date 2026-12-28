@@ -1,4 +1,4 @@
-`gpui-mobile-updater` lets an Android app update itself from GitHub Releases. It is for apps distributed as APKs rather than through a store, written in Rust with [GPUI](https://www.gpui.rs) or in plain Java.
+`android-updater-kit` lets an Android app update itself from GitHub Releases. It is for apps distributed as APKs rather than through a store, written in Rust, Blood, or plain Java.
 
 # What It Does
 
@@ -10,7 +10,7 @@
 - **Verifies before installing**: Checks the size, SHA-256, package name, version and signer, and refuses anything that is not a newer version of the same app.
 - **Handles Android's side**: Walks through the permission to install apps, the confirmation and cancellation, and keeps downloading while the app is away.
 - **Leaves the interface to you**: Reports what is happening as a single state. Your app decides what to draw and when.
-- **Packages without Gradle**: Ships as a few Java files to compile next to your own, plus an optional Rust crate.
+- **Packages without Gradle**: Ships as a few Java files to compile next to your own, plus optional Rust and Blood bindings.
 
 # How It Works
 
@@ -55,15 +55,25 @@ Rust apps add the crate for Android:
 
 ```toml
 [target.'cfg(target_os = "android")'.dependencies]
-gpui-mobile-updater = { git = "https://github.com/alexgorbatchev/gpui-mobile-updater", rev = "<commit>" }
+android-updater-kit = { git = "https://github.com/alexgorbatchev/android-updater-kit", rev = "<commit>" }
 ```
 
 Put it under `[dependencies]` instead to use `State` in an interface that also builds on a desktop.
 
-Compile the Java files with your app's own. `cargo metadata` gives their location:
+Blood apps add the `blood` package from the same commit:
+
+```blood
+Dep {
+    name: "android_updater_kit"
+    source: .Git { url: "https://github.com/alexgorbatchev/android-updater-kit.git", rev: "<commit>", path: "blood" }
+    allow_ffi: true
+}
+```
+
+Compile the Java files with your app's own. `cargo metadata` gives their location for Rust apps:
 
 ```sh
-updater=$(dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "gpui-mobile-updater") | .manifest_path')")
+updater=$(dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "android-updater-kit") | .manifest_path')")
 javac -classpath "$ANDROID_JAR" -d classes "$updater"/android/java/io/github/alexgorbatchev/updater/*.java MyActivity.java
 ```
 
@@ -84,7 +94,7 @@ Declare the permissions and the manifest address in `AndroidManifest.xml`:
 Start one updater per process and keep it. The listener runs on another thread, so pass the state on to your interface.
 
 ```rust
-use gpui_mobile_updater::{State, Updater};
+use android_updater_kit::{State, Updater};
 use std::time::Duration;
 
 // SAFETY: android-activity keeps both pointers valid while the app runs.
@@ -102,6 +112,23 @@ updater.check();
 
 // Later, when the user taps the button for the current state:
 updater.install();
+```
+
+In Blood:
+
+```blood
+let _ = android_updater_kit.start(vm_ptr, activity_ptr)
+android_updater_kit.check_every(7u64 * 24u64 * 60u64 * 60u64 * 1000u64)
+
+// On each tick, poll cheaply without locking when nothing changed:
+if android_updater_kit.poll(mut last_rev) is .Some(state) {
+    model.update_state = move state
+}
+
+// On button taps:
+android_updater_kit.check()
+android_updater_kit.install()
+android_updater_kit.cancel()
 ```
 
 In Java:

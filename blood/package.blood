@@ -1,0 +1,22 @@
+Package {
+    name: "android_updater_kit"
+    version: "0.6.0"
+    caps: []
+    test_caps: []
+    ffi: Ffi {
+        symbols: [
+            "android_updater_start",
+            "android_updater_is_started",
+            "android_updater_check",
+            "android_updater_check_every",
+            "android_updater_install",
+            "android_updater_cancel",
+            "android_updater_revision",
+            "android_updater_snapshot",
+        ]
+        common: Link {
+            c_sources: ["c/updater_jni.c"]
+            c_flags: ["-std=c23"]
+        }
+    }
+}

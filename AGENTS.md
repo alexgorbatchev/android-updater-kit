@@ -1,22 +1,23 @@
-# gpui-mobile-updater
+# android-updater-kit
 
-In-app updates for Android apps published as APKs on GitHub Releases. The Java half does the work. The Rust crate starts it and reports its state. Apps draw their own interface.
+In-app updates for Android apps published as APKs on GitHub Releases. The Java half does the work. The Rust crate and Blood package start it and report its state. Apps draw their own interface.
 
 ## Commands
 
 - Prepare dependencies: `just setup`. Requires the Android SDK, JDK 21 and `jq`.
 - Validate without a device: `just check`. Rust coverage gate: `just coverage`.
-- Narrow tests: `just test-rust [filter]`, `just test-java [JUnit options]`.
+- Narrow tests: `just test-rust [filter]`, `just test-java [JUnit options]`, `just test-blood`.
 - Notes of the manifest: `just test-notes`.
 - Impact-selected tests: `just test-affected [base]`.
 - Real installs on an emulator or test phone: `just test-device SERIAL`. Run it for changes to `Updater.java`, `Patch.java`, `Encryption.java`, `tools/`, `tests/device/`, or the scripts that write manifests, patches and builds with a key, because CI has no device.
 
 ## Contracts
 
-- Keep the Java usable without Rust and without Gradle: Java 11 syntax, Android API 26, no dependencies beyond the platform. Only `NativeBridge.java` may assume the Rust crate.
+- Keep the Java usable without Rust, without Blood and without Gradle: Java 11 syntax, Android API 26, no dependencies beyond the platform. Only `NativeBridge.java` assumes a native caller registering `NativeBridge.changed`.
 - Keep `Encryption`, `Engine`, `Http`, `Note`, `Patch`, `Release`, `State` and `UpdateException` free of Android imports other than `org.json`. `scripts/test-java.sh` compiles them without Android and requires 90% line and method coverage. Put Android calls in `Updater.java`.
 - Keep the Rust crate independent of GPUI and `gpui-pre-mobile`, whose exact version pins would constrain every app.
-- Keep the constants in `State.java` in the same order as `State::decode` in `src/state.rs`.
+- Keep the Blood package in `blood/` independent of any UI or game toolkit, with pure-Blood state/notes types usable on desktop and Android.
+- Keep the constants in `State.java` in the same order as `State::decode` in `src/state.rs` and `decode_state` in `blood/updater.blood`.
 - Keep every check opt-in. Contact the network only after the app calls `check`, `check_every` or `install`. A schedule only limits how often checks happen. Do not add timers or background checks.
 - Leave downloads to `DownloadManager`. Android freezes an app soon after the user leaves it and closes its connections, so a transfer on a thread of the app stops.
 - Installed apps read published manifests indefinitely. Add optional fields freely, but never change the meaning of an existing one within `schema` 1.

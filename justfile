@@ -21,6 +21,10 @@ test-java *options:
 test-notes:
     scripts/test-notes.sh
 
+# Run the Blood package tests (when Blood is installed)
+test-blood:
+    cd blood && PATH="$HOME/.blood/bin:$PATH" blood check && PATH="$HOME/.blood/bin:$PATH" blood test
+
 # Install, update and remove a small test app on an emulator or test phone
 test-device serial:
     scripts/test-device.sh {{ quote(serial) }}

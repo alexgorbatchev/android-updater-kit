@@ -1,0 +1,92 @@
+namespace android_updater_kit
+
+test "notes parse reads what the release script writes" {
+    let text = "A second machine, in 3D. Pick it from the menu.\n• Starts faster on phones that were turned off for a while\n• Also without a SIM card\n• Reads the guide aloud\n• Fewer taps · «Ünïcode» 🦊\n1. Open it\n2. Look around"
+    let parsed = Notes.parse(text)
+    assert parsed.is_some()
+    if parsed is .Some(notes) {
+        assert notes.items.len() == 7u64
+        assert !notes.items[0u64].is_item()
+        assert notes.items[3u64] == Note.Item("Reads the guide aloud")
+        assert notes.items[4u64] == Note.Item("Fewer taps · «Ünïcode» 🦊")
+        assert notes.format() == text
+    }
+}
+
+test "notes parse reads earlier release notes with crlf and blanks" {
+    let parsed = Notes.parse("\nBetter:\r\n\r\n•  Faster \n•\n  wrapped")
+    assert parsed.is_some()
+    if parsed is .Some(notes) {
+        assert notes.format() == "Better:\n• Faster\nwrapped"
+    }
+}
+
+test "notes parse returns none when text says nothing" {
+    assert Notes.parse("").is_none()
+    assert Notes.parse(" \n• \n").is_none()
+}
+
+test "decode_state maps every java State.Kind and State.Reason ordinal" {
+    assert decode_state(0, 0, 0i64, 9i64, "1.4.0", "Faster") == State.Idle
+    assert !decode_state(0, 0, 0i64, 9i64, "1.4.0", "Faster").has_update()
+
+    let s1 = decode_state(1, 0, 0i64, 9i64, "1.4.0", "Faster")
+    assert s1.has_update()
+    assert s1.update_version() == .Some("1.4.0")
+    match s1 {
+        .Available(u) => {
+            assert u.version == "1.4.0"
+            assert u.size == 9u64
+            assert u.notes.is_some()
+        }
+        _ => { assert false }
+    }
+
+    match decode_state(2, 0, 0i64, 9i64, "1.4.0", "") {
+        .Permission(u) => {
+            assert u.version == "1.4.0"
+            assert u.notes.is_none()
+        }
+        _ => { assert false }
+    }
+
+    match decode_state(3, 0, 5i64, 9i64, "1.4.0", "") {
+        .Downloading { update, done } => {
+            assert update.size == 9u64
+            assert done == 5u64
+        }
+        _ => { assert false }
+    }
+
+    assert decode_state(4, 0, 0i64, 9i64, "1.4.0", "").update_version() == .Some("1.4.0")
+    assert decode_state(5, 0, 0i64, 9i64, "1.4.0", "").update_version() == .Some("1.4.0")
+
+    let expected_reasons: [Reason; 7] = [
+        .Network, .Storage, .Damaged, .Rejected, .Blocked, .Incompatible, .System
+    ]
+    for i in 0u64..7u64 {
+        let ord = (i + 1u64).to_i32()
+        match decode_state(6, ord, 0i64, 9i64, "1.4.0", "") {
+            .Failed { update, reason } => {
+                assert update.version == "1.4.0"
+                assert reason == expected_reasons[i]
+            }
+            _ => { assert false }
+        }
+    }
+
+    assert decode_state(7, 0, 0i64, 0i64, "", "") == State.Checking
+    assert decode_state(8, 0, 0i64, 0i64, "", "") == State.Current
+    assert decode_state(9, 0, 0i64, 0i64, "", "") == State.Unreachable
+}
+
+test "desktop stub reports not supported and idle state" {
+    provide { NativeUpdater } {
+        assert !is_started()
+        assert start(0u64, 0u64) == .Err(.NotSupported)
+        assert revision() == 0u64
+        assert state() == State.Idle
+        let rev: u64 = 0u64
+        assert poll(mut rev).is_none()
+    }
+}

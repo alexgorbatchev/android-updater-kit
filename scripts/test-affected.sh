@@ -10,6 +10,7 @@ while IFS= read -r path; do
         # A Rust test reads State.java to compare both lists of states.
         android/*/State.java) rust=true java=true device=true ;;
         android/*) java=true device=true ;;
+        blood/*) ;;
         tests/java/* | scripts/test-java.sh) java=true ;;
         scripts/notes.sh | scripts/manifest.sh) notes=true device=true ;;
         scripts/test-notes.sh) notes=true ;;

@@ -1,10 +1,10 @@
 [package]
-name = "gpui-mobile-updater"
-version = "0.5.0"
+name = "android-updater-kit"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
-repository = "https://github.com/alexgorbatchev/gpui-mobile-updater"
+repository = "https://github.com/alexgorbatchev/android-updater-kit"
 description = "In-app updates for Android apps published on GitHub Releases"
 # Distributed from GitHub.
 publish = false
