@@ -18,9 +18,16 @@ final class NativeBridge {
                 state.done,
                 release == null ? 0 : release.size,
                 release == null ? "" : release.versionName,
-                release == null ? "" : Note.join(release.notes));
+                release == null ? "" : Note.join(release.notes),
+                state.detail);
     }
 
     private static native void changed(
-            int kind, int reason, long done, long size, String version, String notes);
+            int kind,
+            int reason,
+            long done,
+            long size,
+            String version,
+            String notes,
+            String detail);
 }

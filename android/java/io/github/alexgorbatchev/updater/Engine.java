@@ -7,7 +7,10 @@ import org.json.JSONException;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.net.URL;
+
+import javax.net.ssl.SSLException;
 
 /** The update flow, without Android. Safe to call from any thread. */
 final class Engine {
@@ -113,7 +116,11 @@ final class Engine {
     }
 
     private void set(Kind kind, Release release, long done, Reason reason) {
-        state = new State(kind, release, done, reason);
+        set(kind, release, done, reason, "");
+    }
+
+    private void set(Kind kind, Release release, long done, Reason reason, String detail) {
+        state = new State(kind, release, done, reason, detail);
         listener.changed(state);
     }
 
@@ -203,11 +210,28 @@ final class Engine {
             }
             synchronized (this) {
                 if (finishCheck() && settled()) {
-                    set(state.release == null ? Kind.UNREACHABLE : Kind.AVAILABLE);
+                    if (state.release == null) {
+                        set(Kind.UNREACHABLE, null, 0, Reason.NONE, describeCheckError(error));
+                    } else {
+                        set(Kind.AVAILABLE);
+                    }
                 }
             }
             device.log("Update check failed", error);
         }
+    }
+
+    static String describeCheckError(Throwable error) {
+        if (error instanceof Http.BadAnswer) {
+            int status = ((Http.BadAnswer) error).status;
+            if (status == 404) return "No release manifest found (HTTP 404)";
+            if (status > 0) return "Update server returned HTTP " + status;
+            return error.getMessage();
+        }
+        if (error instanceof JSONException) return "Update manifest is invalid";
+        if (error instanceof SocketTimeoutException) return "Update check timed out";
+        if (error instanceof SSLException) return "Secure connection to update server failed";
+        return "Could not reach update server";
     }
 
     /** Returns whether someone was waiting for the result. */

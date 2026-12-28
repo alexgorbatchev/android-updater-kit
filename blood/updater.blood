@@ -177,13 +177,13 @@ pub enum State {
     Checking,
     /// That check found nothing newer.
     Current,
-    /// That check got no usable answer.
-    Unreachable,
+    /// That check got no usable answer, with the actual cause (HTTP status, timeout, etc.).
+    Unreachable(str),
 }
 
 pub fn State.has_update(s: State) -> bool {
     match s {
-        .Idle | .Checking | .Current | .Unreachable => false
+        .Idle | .Checking | .Current | .Unreachable(_) => false
         _ => true
     }
 }
@@ -219,6 +219,7 @@ pub fn decode_state(
     size: i64,
     version: str,
     raw_notes: str,
+    detail: str,
 ) -> State {
     let size_u = if size > 0i64 { size.to_u64() } else { 0u64 }
     let done_u = if done > 0i64 { done.to_u64() } else { 0u64 }
@@ -235,7 +236,7 @@ pub fn decode_state(
     if kind == 6 { return State.Failed { update: move update, reason: decode_reason(reason) } }
     if kind == 7 { return State.Checking }
     if kind == 8 { return State.Current }
-    if kind == 9 { return State.Unreachable }
+    if kind == 9 { return State.Unreachable(detail.clone()) }
     State.Idle
 }
 
@@ -249,6 +250,8 @@ pub struct SnapshotHeader {
     pub size: i64 = 0i64
     pub version_len: u32 = 0u32
     pub notes_len: u32 = 0u32
+    pub detail_len: u32 = 0u32
+    pub _pad: u32 = 0u32
 }
 
 extern service NativeUpdater {
@@ -259,7 +262,7 @@ extern service NativeUpdater {
     fn install() = "android_updater_install"
     fn cancel() = "android_updater_cancel"
     fn revision() -> u64 = "android_updater_revision"
-    fn snapshot(mut hdr: SnapshotHeader, mut ver: [u8], mut notes: [u8]) -> u64 = "android_updater_snapshot"
+    fn snapshot(mut hdr: SnapshotHeader, mut ver: [u8], mut notes: [u8], mut detail: [u8]) -> u64 = "android_updater_snapshot"
 }
 
 /// Start the Android updater without checking the network.
@@ -320,10 +323,12 @@ pub fn state() -> State needs { NativeUpdater } {
     let hdr = SnapshotHeader {}
     let ver_buf: [u8; 256] = [0u8; 256]
     let notes_buf: [u8; 16384] = [0u8; 16384]
-    let _ = NativeUpdater.snapshot(mut hdr, mut ver_buf, mut notes_buf)
+    let detail_buf: [u8; 512] = [0u8; 512]
+    let _ = NativeUpdater.snapshot(mut hdr, mut ver_buf, mut notes_buf, mut detail_buf)
     let ver = bytes_prefix_to_str(ver_buf, hdr.version_len)
     let notes = bytes_prefix_to_str(notes_buf, hdr.notes_len)
-    decode_state(hdr.kind, hdr.reason, hdr.done, hdr.size, ver, notes)
+    let detail = bytes_prefix_to_str(detail_buf, hdr.detail_len)
+    decode_state(hdr.kind, hdr.reason, hdr.done, hdr.size, ver, notes, detail)
 }
 
 /// Poll for a newer state since `last_rev`. Returns `.None` without locking when unchanged.
@@ -335,9 +340,11 @@ pub fn poll(mut last_rev: u64) -> Option<State> needs { NativeUpdater } {
     let hdr = SnapshotHeader {}
     let ver_buf: [u8; 256] = [0u8; 256]
     let notes_buf: [u8; 16384] = [0u8; 16384]
-    let actual = NativeUpdater.snapshot(mut hdr, mut ver_buf, mut notes_buf)
+    let detail_buf: [u8; 512] = [0u8; 512]
+    let actual = NativeUpdater.snapshot(mut hdr, mut ver_buf, mut notes_buf, mut detail_buf)
     last_rev = actual
     let ver = bytes_prefix_to_str(ver_buf, hdr.version_len)
     let notes = bytes_prefix_to_str(notes_buf, hdr.notes_len)
-    .Some(decode_state(hdr.kind, hdr.reason, hdr.done, hdr.size, ver, notes))
+    let detail = bytes_prefix_to_str(detail_buf, hdr.detail_len)
+    .Some(decode_state(hdr.kind, hdr.reason, hdr.done, hdr.size, ver, notes, detail))
 }

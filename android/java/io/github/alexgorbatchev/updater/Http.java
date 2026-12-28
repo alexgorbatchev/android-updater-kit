@@ -18,9 +18,16 @@ final class Http {
     /** The server was reached, but its answer is of no use. */
     static final class BadAnswer extends IOException {
         private static final long serialVersionUID = 1;
+        final int status;
+
+        BadAnswer(int status) {
+            super("HTTP " + status);
+            this.status = status;
+        }
 
         BadAnswer(String message) {
             super(message);
+            this.status = 0;
         }
     }
 
@@ -43,7 +50,7 @@ final class Http {
         int status = connection.getResponseCode();
         if (status != HttpURLConnection.HTTP_OK) {
             connection.disconnect();
-            throw new BadAnswer("HTTP " + status);
+            throw new BadAnswer(status);
         }
         return connection;
     }

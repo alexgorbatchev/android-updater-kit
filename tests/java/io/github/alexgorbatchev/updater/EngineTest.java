@@ -23,6 +23,7 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -42,6 +43,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.DeflaterOutputStream;
+
+import javax.net.ssl.SSLException;
 
 final class EngineTest {
     private static final byte[] APK = new byte[1 << 20];
@@ -1003,5 +1006,34 @@ final class EngineTest {
         }
         assertTrue(Http.allowed(new URL("https://example.com/app.apk")));
         assertThrows(IOException.class, () -> Http.text(new URL("ftp://127.0.0.1/a")));
+    }
+
+    @Test
+    void reportsAccurateCheckFailureDetails() throws Exception {
+        files.remove("/update.json");
+        engine.check();
+        expect(Kind.CHECKING);
+        assertEquals("No release manifest found (HTTP 404)", expect(Kind.UNREACHABLE).detail);
+
+        files.put("/update.json", "<html>".getBytes());
+        engine.check();
+        expect(Kind.CHECKING);
+        assertEquals("Update manifest is invalid", expect(Kind.UNREACHABLE).detail);
+
+        assertEquals(
+                "Update server returned HTTP 503",
+                Engine.describeCheckError(new Http.BadAnswer(503)));
+        assertEquals(
+                "Manifest is too large",
+                Engine.describeCheckError(new Http.BadAnswer("Manifest is too large")));
+        assertEquals(
+                "Update check timed out",
+                Engine.describeCheckError(new SocketTimeoutException("timeout")));
+        assertEquals(
+                "Secure connection to update server failed",
+                Engine.describeCheckError(new SSLException("tls")));
+        assertEquals(
+                "Could not reach update server",
+                Engine.describeCheckError(new IOException("refused")));
     }
 }

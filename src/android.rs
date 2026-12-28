@@ -37,7 +37,13 @@ static LISTENER: OnceLock<Listener> = OnceLock::new();
 
 const CHANGED: jni::NativeMethod = native_method! {
     static fn changed(
-        kind: jint, reason: jint, done: jlong, size: jlong, version: JString, notes: JString
+        kind: jint,
+        reason: jint,
+        done: jlong,
+        size: jlong,
+        version: JString,
+        notes: JString,
+        detail: JString,
     ),
     fn = changed,
 };
@@ -52,6 +58,7 @@ fn changed<'local>(
     size: jlong,
     version: JString<'local>,
     notes: JString<'local>,
+    _detail: JString<'local>,
 ) -> jni::errors::Result<()> {
     let update = Update {
         version: version.try_to_string(env)?,

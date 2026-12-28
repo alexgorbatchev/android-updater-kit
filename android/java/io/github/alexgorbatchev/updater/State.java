@@ -49,10 +49,18 @@ public final class State {
 
     public final Reason reason;
 
+    /** Short explanation for check failures (empty otherwise). */
+    public final String detail;
+
     State(Kind kind, Release release, long done, Reason reason) {
+        this(kind, release, done, reason, "");
+    }
+
+    State(Kind kind, Release release, long done, Reason reason, String detail) {
         this.kind = kind;
         this.release = release;
         this.done = done;
         this.reason = reason;
+        this.detail = detail == null ? "" : detail;
     }
 }

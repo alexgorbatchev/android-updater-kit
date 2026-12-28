@@ -16,9 +16,11 @@ typedef struct AndroidUpdaterSnapshotHeader {
     int64_t size;
     uint32_t version_len;
     uint32_t notes_len;
+    uint32_t detail_len;
+    uint32_t _pad;
 } AndroidUpdaterSnapshotHeader;
 
-_Static_assert(sizeof(AndroidUpdaterSnapshotHeader) == 40u, "SnapshotHeader must be 40 bytes");
+_Static_assert(sizeof(AndroidUpdaterSnapshotHeader) == 48u, "SnapshotHeader must be 48 bytes");
 
 enum {
     UPDATER_OK = 0u,
@@ -38,6 +40,7 @@ enum {
 #define UPDATER_LOG_TAG "AndroidUpdaterKit"
 #define UPDATER_MAX_VERSION 256u
 #define UPDATER_MAX_NOTES   16384u
+#define UPDATER_MAX_DETAIL  512u
 
 typedef int (*android_log_write_fn)(int prio, const char *tag, const char *text);
 
@@ -77,6 +80,8 @@ static uint8_t g_version[UPDATER_MAX_VERSION];
 static uint32_t g_version_len = 0u;
 static uint8_t g_notes[UPDATER_MAX_NOTES];
 static uint32_t g_notes_len = 0u;
+static uint8_t g_detail[UPDATER_MAX_DETAIL];
+static uint32_t g_detail_len = 0u;
 
 static bool jni_check_and_log(JNIEnv *env, const char *where) {
     if (!(*env)->ExceptionCheck(env)) return false;
@@ -164,12 +169,15 @@ static void JNICALL jni_native_changed(
     jlong done,
     jlong size,
     jstring jver,
-    jstring jnotes) {
+    jstring jnotes,
+    jstring jdetail) {
     (void)cls;
     uint8_t ver_tmp[UPDATER_MAX_VERSION];
     uint8_t notes_tmp[UPDATER_MAX_NOTES];
+    uint8_t detail_tmp[UPDATER_MAX_DETAIL];
     uint32_t ver_len = copy_jstring_utf8(env, jver, ver_tmp, sizeof(ver_tmp));
     uint32_t notes_len = copy_jstring_utf8(env, jnotes, notes_tmp, sizeof(notes_tmp));
+    uint32_t detail_len = copy_jstring_utf8(env, jdetail, detail_tmp, sizeof(detail_tmp));
 
     pthread_mutex_lock(&g_state_mu);
     g_kind = (int32_t)kind;
@@ -180,6 +188,8 @@ static void JNICALL jni_native_changed(
     if (ver_len > 0u) memcpy(g_version, ver_tmp, ver_len);
     g_notes_len = notes_len;
     if (notes_len > 0u) memcpy(g_notes, notes_tmp, notes_len);
+    g_detail_len = detail_len;
+    if (detail_len > 0u) memcpy(g_detail, detail_tmp, detail_len);
     atomic_fetch_add_explicit(&g_revision, 1uLL, memory_order_release);
     pthread_mutex_unlock(&g_state_mu);
 }
@@ -235,7 +245,7 @@ uint32_t android_updater_start(uint64_t vm_ptr, uint64_t activity_ptr) {
 
     JNINativeMethod method = {
         .name = "changed",
-        .signature = "(IIJJLjava/lang/String;Ljava/lang/String;)V",
+        .signature = "(IIJJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
         .fnPtr = (void *)jni_native_changed,
     };
     if ((*env)->RegisterNatives(env, bridge_cls, &method, 1) != JNI_OK ||
@@ -338,7 +348,9 @@ uint64_t android_updater_snapshot(
     uint8_t *ver_out,
     size_t ver_cap,
     uint8_t *notes_out,
-    size_t notes_cap) {
+    size_t notes_cap,
+    uint8_t *detail_out,
+    size_t detail_cap) {
     pthread_mutex_lock(&g_state_mu);
     uint64_t rev = atomic_load_explicit(&g_revision, memory_order_relaxed);
     if (hdr) {
@@ -351,10 +363,15 @@ uint64_t android_updater_snapshot(
         if (vl > ver_cap) vl = (uint32_t)ver_cap;
         uint32_t nl = g_notes_len;
         if (nl > notes_cap) nl = (uint32_t)notes_cap;
+        uint32_t dl = g_detail_len;
+        if (dl > detail_cap) dl = (uint32_t)detail_cap;
         hdr->version_len = vl;
         hdr->notes_len = nl;
+        hdr->detail_len = dl;
+        hdr->_pad = 0u;
         if (ver_out && vl > 0u) memcpy(ver_out, g_version, vl);
         if (notes_out && nl > 0u) memcpy(notes_out, g_notes, nl);
+        if (detail_out && dl > 0u) memcpy(detail_out, g_detail, dl);
     }
     pthread_mutex_unlock(&g_state_mu);
     return rev;
@@ -391,11 +408,15 @@ uint64_t android_updater_snapshot(
     uint8_t *ver_out,
     size_t ver_cap,
     uint8_t *notes_out,
-    size_t notes_cap) {
+    size_t notes_cap,
+    uint8_t *detail_out,
+    size_t detail_cap) {
     (void)ver_out;
     (void)ver_cap;
     (void)notes_out;
     (void)notes_cap;
+    (void)detail_out;
+    (void)detail_cap;
     if (hdr) {
         memset(hdr, 0, sizeof(*hdr));
     }

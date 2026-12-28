@@ -27,10 +27,10 @@ test "notes parse returns none when text says nothing" {
 }
 
 test "decode_state maps every java State.Kind and State.Reason ordinal" {
-    assert decode_state(0, 0, 0i64, 9i64, "1.4.0", "Faster") == State.Idle
-    assert !decode_state(0, 0, 0i64, 9i64, "1.4.0", "Faster").has_update()
+    assert decode_state(0, 0, 0i64, 9i64, "1.4.0", "Faster", "") == State.Idle
+    assert !decode_state(0, 0, 0i64, 9i64, "1.4.0", "Faster", "").has_update()
 
-    let s1 = decode_state(1, 0, 0i64, 9i64, "1.4.0", "Faster")
+    let s1 = decode_state(1, 0, 0i64, 9i64, "1.4.0", "Faster", "")
     assert s1.has_update()
     assert s1.update_version() == .Some("1.4.0")
     match s1 {
@@ -42,7 +42,7 @@ test "decode_state maps every java State.Kind and State.Reason ordinal" {
         _ => { assert false }
     }
 
-    match decode_state(2, 0, 0i64, 9i64, "1.4.0", "") {
+    match decode_state(2, 0, 0i64, 9i64, "1.4.0", "", "") {
         .Permission(u) => {
             assert u.version == "1.4.0"
             assert u.notes.is_none()
@@ -50,7 +50,7 @@ test "decode_state maps every java State.Kind and State.Reason ordinal" {
         _ => { assert false }
     }
 
-    match decode_state(3, 0, 5i64, 9i64, "1.4.0", "") {
+    match decode_state(3, 0, 5i64, 9i64, "1.4.0", "", "") {
         .Downloading { update, done } => {
             assert update.size == 9u64
             assert done == 5u64
@@ -58,15 +58,15 @@ test "decode_state maps every java State.Kind and State.Reason ordinal" {
         _ => { assert false }
     }
 
-    assert decode_state(4, 0, 0i64, 9i64, "1.4.0", "").update_version() == .Some("1.4.0")
-    assert decode_state(5, 0, 0i64, 9i64, "1.4.0", "").update_version() == .Some("1.4.0")
+    assert decode_state(4, 0, 0i64, 9i64, "1.4.0", "", "").update_version() == .Some("1.4.0")
+    assert decode_state(5, 0, 0i64, 9i64, "1.4.0", "", "").update_version() == .Some("1.4.0")
 
     let expected_reasons: [Reason; 7] = [
         .Network, .Storage, .Damaged, .Rejected, .Blocked, .Incompatible, .System
     ]
     for i in 0u64..7u64 {
         let ord = (i + 1u64).to_i32()
-        match decode_state(6, ord, 0i64, 9i64, "1.4.0", "") {
+        match decode_state(6, ord, 0i64, 9i64, "1.4.0", "", "") {
             .Failed { update, reason } => {
                 assert update.version == "1.4.0"
                 assert reason == expected_reasons[i]
@@ -75,9 +75,10 @@ test "decode_state maps every java State.Kind and State.Reason ordinal" {
         }
     }
 
-    assert decode_state(7, 0, 0i64, 0i64, "", "") == State.Checking
-    assert decode_state(8, 0, 0i64, 0i64, "", "") == State.Current
-    assert decode_state(9, 0, 0i64, 0i64, "", "") == State.Unreachable
+    assert decode_state(7, 0, 0i64, 0i64, "", "", "") == State.Checking
+    assert decode_state(8, 0, 0i64, 0i64, "", "", "") == State.Current
+    assert decode_state(9, 0, 0i64, 0i64, "", "", "No release manifest found (HTTP 404)")
+        == State.Unreachable("No release manifest found (HTTP 404)")
 }
 
 test "desktop stub reports not supported and idle state" {
