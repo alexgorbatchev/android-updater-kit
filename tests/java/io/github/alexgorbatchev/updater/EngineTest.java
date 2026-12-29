@@ -1035,5 +1035,18 @@ final class EngineTest {
         assertEquals(
                 "Could not reach update server",
                 Engine.describeCheckError(new IOException("refused")));
+
+        // Verify install failure detail propagates through State.detail
+        publish(manifest(12));
+        engine.check();
+        expect(Kind.CHECKING);
+        expect(Kind.AVAILABLE);
+        phone.verdict = Reason.REJECTED;
+        engine.install();
+        expect(Kind.DOWNLOADING);
+        expect(Kind.INSTALLING);
+        State failed = expect(Kind.FAILED);
+        assertEquals(Reason.REJECTED, failed.reason);
+        assertEquals("No", failed.detail);
     }
 }

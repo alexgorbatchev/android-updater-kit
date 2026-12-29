@@ -171,8 +171,8 @@ pub enum State {
     Installing(Update),
     /// Android is asking the user to confirm.
     Confirming(Update),
-    /// The update stopped. `install` tries again.
-    Failed { update: Update, reason: Reason },
+    /// The update stopped, with a reason and optional specific detail. `install` tries again.
+    Failed { update: Update, reason: Reason, detail: str },
     /// Looking for a release because the app called `check`.
     Checking,
     /// That check found nothing newer.
@@ -233,7 +233,7 @@ pub fn decode_state(
     if kind == 3 { return State.Downloading { update: move update, done: done_u } }
     if kind == 4 { return State.Installing(move update) }
     if kind == 5 { return State.Confirming(move update) }
-    if kind == 6 { return State.Failed { update: move update, reason: decode_reason(reason) } }
+    if kind == 6 { return State.Failed { update: move update, reason: decode_reason(reason), detail: detail.clone() } }
     if kind == 7 { return State.Checking }
     if kind == 8 { return State.Current }
     if kind == 9 { return State.Unreachable(detail.clone()) }

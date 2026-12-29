@@ -309,7 +309,7 @@ final class Engine {
             synchronized (this) {
                 if (id != attempt) return;
                 device.discard();
-                fail(release, error.reason);
+                fail(release, error.reason, error.getMessage());
             }
         }
     }
@@ -394,10 +394,10 @@ final class Engine {
     }
 
     /** Report the failure, or start over with the whole APK if this was a patch. */
-    private void fail(Release release, Reason reason) {
+    private void fail(Release release, Reason reason, String detail) {
         // A device that does not allow the update would refuse the whole APK too.
         if (release.whole == null || reason == Reason.BLOCKED) {
-            set(Kind.FAILED, release, 0, reason);
+            set(Kind.FAILED, release, 0, reason, detail);
             return;
         }
         apk(release).delete();
@@ -430,7 +430,7 @@ final class Engine {
     synchronized void finished(Reason reason) {
         if (state.kind != Kind.INSTALLING && state.kind != Kind.CONFIRMING) return;
         if (reason == Reason.NONE) set(Kind.AVAILABLE);
-        else fail(state.release, reason);
+        else fail(state.release, reason, "");
     }
 
     /** Remove packages that are installed already or were superseded. */

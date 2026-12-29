@@ -430,15 +430,22 @@ public final class Updater {
         @Override
         public void verify(File apk, Release release) throws UpdateException {
             PackageInfo found = packages.getPackageArchiveInfo(apk.getPath(), signatureFlags());
-            if (found == null) throw rejected("Not a package");
+            if (found == null) throw rejected("Download is not a valid Android package");
             PackageInfo installed = installed();
-            if (!installed.packageName.equals(found.packageName)) throw rejected("Another app");
+            if (!installed.packageName.equals(found.packageName)) {
+                throw rejected("Package belongs to a different app");
+            }
             if (version(found) != release.versionCode || version(found) <= version(installed)) {
-                throw rejected("Version " + version(found));
+                throw rejected(
+                        "Package version ("
+                                + version(found)
+                                + ") is not newer than installed ("
+                                + version(installed)
+                                + ")");
             }
             Set<Signature> signers = signers(found);
             if (signers.isEmpty() || !signers.equals(signers(installed))) {
-                throw rejected("Another signer");
+                throw rejected("Signed with a different key than the installed app");
             }
         }
 

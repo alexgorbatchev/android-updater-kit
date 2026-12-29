@@ -66,10 +66,11 @@ test "decode_state maps every java State.Kind and State.Reason ordinal" {
     ]
     for i in 0u64..7u64 {
         let ord = (i + 1u64).to_i32()
-        match decode_state(6, ord, 0i64, 9i64, "1.4.0", "", "") {
-            .Failed { update, reason } => {
+        match decode_state(6, ord, 0i64, 9i64, "1.4.0", "", "Signed with a different key") {
+            .Failed { update, reason, detail } => {
                 assert update.version == "1.4.0"
                 assert reason == expected_reasons[i]
+                assert detail == "Signed with a different key"
             }
             _ => { assert false }
         }
