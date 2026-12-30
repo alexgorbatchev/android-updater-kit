@@ -58,15 +58,16 @@ fn changed<'local>(
     size: jlong,
     version: JString<'local>,
     notes: JString<'local>,
-    _detail: JString<'local>,
+    detail: JString<'local>,
 ) -> jni::errors::Result<()> {
     let update = Update {
         version: version.try_to_string(env)?,
         notes: Notes::parse(&notes.try_to_string(env)?),
         size: size.try_into().unwrap_or_default(),
     };
+    let detail = detail.try_to_string(env)?;
     if let Some(listener) = LISTENER.get() {
-        listener(State::decode(kind, reason, done, update));
+        listener(State::decode(kind, reason, done, update, detail));
     }
     Ok(())
 }

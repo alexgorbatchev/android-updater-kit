@@ -270,10 +270,17 @@ It writes the encrypted APKs and patches next to `update.json` and prints their 
 | `Downloading` | Progress from `done` and `update.size`, and a button that calls `cancel` |
 | `Installing` | A reminder to open the app again |
 | `Confirming` | A pointer to Android's prompt, with `install` to ask again |
-| `Failed` | The reason, with `install` to try again |
+| `Failed` | Show `state.failure_message()` (or `state.detail` in Java/Blood, falling back to `reason`), with `install` to try again |
 | `Checking` | That a check is running. Follows `check`, never a schedule. |
 | `Current` | That the app is up to date |
-| `Unreachable` | That the check failed, with `check` to try again |
+| `Unreachable` | Show `state.failure_message()` (or `state.detail` in Java/Blood), with `check` to try again |
+
+# Error messages
+
+Always show the exact `detail` reported by the updater (`State::failure_message()` / `State::detail()` in Rust, `state.detail` in Java, `Unreachable(detail)` and `Failed { detail, .. }` in Blood) whenever it is non-empty.
+
+- **Never tell the user to check Wi-Fi or ask "Are you online?" for `Unreachable` or `Reason::Network`.** `Unreachable` covers HTTP 404 (no release manifest published yet), HTTP 5xx, invalid manifest JSON, TLS failures, and timeouts even while Wi-Fi is connected. `Engine` already sets `detail` to the actual cause (for example `"No release manifest found (HTTP 404)"`, `"Update server returned HTTP 502"`, `"Update check timed out"`, `"No key for the update"`, `"Wrong key for the update"`).
+- Fall back to a neutral message (`Reason::message()` / `"Could not reach the update server."`) only when `detail` is empty.
 
 # Release manifest
 
