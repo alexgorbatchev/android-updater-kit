@@ -277,10 +277,10 @@ It writes the encrypted APKs and patches next to `update.json` and prints their 
 
 # Error messages
 
-Always show the exact `detail` reported by the updater (`State::failure_message()` / `State::detail()` in Rust, `state.detail` in Java, `Unreachable(detail)` and `Failed { detail, .. }` in Blood) whenever it is non-empty.
+Always show the exact `detail` reported by the updater (`state.failure_message()` / `state.detail()` in Rust and Blood, or `state.detail` in Java) whenever it is non-empty.
 
 - **Never tell the user to check Wi-Fi or ask "Are you online?" for `Unreachable` or `Reason::Network`.** `Unreachable` covers HTTP 404 (no release manifest published yet), HTTP 5xx, invalid manifest JSON, TLS failures, and timeouts even while Wi-Fi is connected. `Engine` already sets `detail` to the actual cause (for example `"No release manifest found (HTTP 404)"`, `"Update server returned HTTP 502"`, `"Update check timed out"`, `"No key for the update"`, `"Wrong key for the update"`).
-- Fall back to a neutral message (`Reason::message()` / `"Could not reach the update server."`) only when `detail` is empty.
+- Fall back to a neutral message (`Reason::message()` / `reason.message()` / `"Could not reach the update server."`) only when `detail` is empty.
 
 # Release manifest
 

@@ -82,6 +82,25 @@ test "decode_state maps every java State.Kind and State.Reason ordinal" {
         == State.Unreachable("No release manifest found (HTTP 404)")
 }
 
+test "failure_message preserves exact detail and falls back honestly" {
+    let u = decode_state(9, 0, 0i64, 0i64, "", "", "No release manifest found (HTTP 404)")
+    assert u.detail() == .Some("No release manifest found (HTTP 404)")
+    assert u.failure_message() == .Some("No release manifest found (HTTP 404)")
+
+    let u_empty = decode_state(9, 0, 0i64, 0i64, "", "", "")
+    assert u_empty.detail().is_none()
+    assert u_empty.failure_message() == .Some("Could not reach the update server.")
+
+    let f_detail = decode_state(6, 6, 0i64, 9i64, "1.4.0", "", "Wrong key for the update")
+    assert f_detail.detail() == .Some("Wrong key for the update")
+    assert f_detail.failure_message() == .Some("Wrong key for the update")
+
+    let f_net = decode_state(6, 1, 0i64, 9i64, "1.4.0", "", "")
+    assert f_net.detail().is_none()
+    assert f_net.failure_message() == .Some("The download did not finish.")
+    assert State.Idle.failure_message().is_none()
+}
+
 test "desktop stub reports not supported and idle state" {
     provide { NativeUpdater } {
         assert !is_started()

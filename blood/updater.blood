@@ -19,6 +19,20 @@ pub enum Reason {
     System,
 }
 
+/// Accurate fallback message when `State.Failed` carries no finer `detail`.
+/// Never claims Wi-Fi is disconnected when the cause is unknown.
+pub fn Reason.message(r: Reason) -> str {
+    match r {
+        .Network => "The download did not finish."
+        .Storage => "There is not enough free space on this device."
+        .Damaged => "The download arrived damaged."
+        .Rejected => "The download is not a newer version of this app."
+        .Blocked => "This device does not allow the update."
+        .Incompatible => "This copy of the app cannot install the update."
+        .System => "Android refused the update."
+    }
+}
+
 /// Starting the native Android updater failed.
 @derive(Copy, Eq)
 pub enum StartError {
@@ -196,6 +210,38 @@ pub fn State.update_version(s: State) -> Option<str> {
         .Installing(u) => .Some(u.version.clone())
         .Confirming(u) => .Some(u.version.clone())
         .Failed { update, .. } => .Some(update.version.clone())
+        _ => .None
+    }
+}
+
+/// Specific failure detail reported by the engine or Android, if any.
+pub fn State.detail(s: State) -> Option<str> {
+    match s {
+        .Failed { detail, .. } => if detail.len() > 0u64 { .Some(detail.clone()) } else { .None }
+        .Unreachable(detail) => if detail.len() > 0u64 { .Some(detail.clone()) } else { .None }
+        _ => .None
+    }
+}
+
+/// User-facing explanation for `State.Failed` or `State.Unreachable`.
+/// Prefers the exact `detail` reported by the engine (HTTP status, timeout,
+/// missing/wrong key) and falls back honestly without guessing Wi-Fi is off.
+pub fn State.failure_message(s: State) -> Option<str> {
+    match s {
+        .Failed { reason, detail, .. } => {
+            if detail.len() > 0u64 {
+                .Some(detail.clone())
+            } else {
+                .Some(reason.message())
+            }
+        }
+        .Unreachable(detail) => {
+            if detail.len() > 0u64 {
+                .Some(detail.clone())
+            } else {
+                .Some("Could not reach the update server.")
+            }
+        }
         _ => .None
     }
 }
