@@ -22,8 +22,12 @@ test-notes:
     scripts/test-notes.sh
 
 # Run the Blood package tests (when Blood is installed)
-test-blood:
+test-blood: test-jni
     cd blood && PATH="$HOME/.blood/bin:$PATH" blood check && PATH="$HOME/.blood/bin:$PATH" blood test
+
+# Check the Blood bridge using the host JVM
+test-jni:
+    bash scripts/test-blood-jni.sh
 
 # Install, update and remove a small test app on an emulator or test phone
 test-device serial:
@@ -31,7 +35,7 @@ test-device serial:
 
 # Run every test that needs no device
 [parallel]
-test: test-rust test-java test-notes
+test: test-rust test-java test-notes test-jni
 
 # Run only tests whose inputs differ from a base revision
 test-affected base="":

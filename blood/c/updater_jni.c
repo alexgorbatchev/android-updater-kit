@@ -99,7 +99,7 @@ static JNIEnv *jni_attach(JavaVM *vm, bool *attached) {
     if (rc == JNI_OK) return (JNIEnv *)raw;
     if (rc != JNI_EDETACHED) return NULL;
     JNIEnv *env = NULL;
-    if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK || !env) return NULL;
+    if ((*vm)->AttachCurrentThread(vm, (void *)&env, NULL) != JNI_OK || !env) return NULL;
     *attached = true;
     return env;
 }
@@ -223,33 +223,33 @@ uint32_t android_updater_start(uint64_t vm_ptr, uint64_t activity_ptr) {
     jobject updater_global = NULL;
 
     act_cls = (*env)->GetObjectClass(env, activity);
-    if (!act_cls || jni_check_and_log(env, "GetObjectClass(activity)")) goto done;
+    if (jni_check_and_log(env, "GetObjectClass(activity)") || !act_cls) goto done;
 
     jmethodID m_get_loader = (*env)->GetMethodID(env, act_cls, "getClassLoader", "()Ljava/lang/ClassLoader;");
-    if (!m_get_loader || jni_check_and_log(env, "getClassLoader")) goto done;
+    if (jni_check_and_log(env, "getClassLoader") || !m_get_loader) goto done;
 
     loader = (*env)->CallObjectMethod(env, activity, m_get_loader);
-    if (!loader || jni_check_and_log(env, "CallObjectMethod(getClassLoader)")) goto done;
+    if (jni_check_and_log(env, "CallObjectMethod(getClassLoader)") || !loader) goto done;
 
     loader_cls = (*env)->GetObjectClass(env, loader);
-    if (!loader_cls || jni_check_and_log(env, "GetObjectClass(loader)")) goto done;
+    if (jni_check_and_log(env, "GetObjectClass(loader)") || !loader_cls) goto done;
 
     jmethodID m_load = (*env)->GetMethodID(env, loader_cls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
-    if (!m_load || jni_check_and_log(env, "loadClass")) goto done;
+    if (jni_check_and_log(env, "loadClass") || !m_load) goto done;
 
     bridge_name = (*env)->NewStringUTF(env, "io.github.alexgorbatchev.updater.NativeBridge");
-    if (!bridge_name || jni_check_and_log(env, "NewStringUTF(NativeBridge)")) goto done;
+    if (jni_check_and_log(env, "NewStringUTF(NativeBridge)") || !bridge_name) goto done;
 
     bridge_cls = (jclass)(*env)->CallObjectMethod(env, loader, m_load, bridge_name);
-    if (!bridge_cls || jni_check_and_log(env, "loadClass(NativeBridge)")) goto done;
+    if (jni_check_and_log(env, "loadClass(NativeBridge)") || !bridge_cls) goto done;
 
     JNINativeMethod method = {
         .name = "changed",
         .signature = "(IIJJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
         .fnPtr = (void *)jni_native_changed,
     };
-    if ((*env)->RegisterNatives(env, bridge_cls, &method, 1) != JNI_OK ||
-        jni_check_and_log(env, "RegisterNatives(changed)")) {
+    jint registered = (*env)->RegisterNatives(env, bridge_cls, &method, 1);
+    if (jni_check_and_log(env, "RegisterNatives(changed)") || registered != JNI_OK) {
         goto done;
     }
 
@@ -258,27 +258,27 @@ uint32_t android_updater_start(uint64_t vm_ptr, uint64_t activity_ptr) {
         bridge_cls,
         "start",
         "(Landroid/app/Activity;)Lio/github/alexgorbatchev/updater/Updater;");
-    if (!m_start || jni_check_and_log(env, "GetStaticMethodID(start)")) goto done;
+    if (jni_check_and_log(env, "GetStaticMethodID(start)") || !m_start) goto done;
 
     // `NativeBridge.start` may call `changed` synchronously via `engine.restore()`;
     // `g_state_mu` is not held here so re-entry into `jni_native_changed` cannot deadlock.
     updater_local = (*env)->CallStaticObjectMethod(env, bridge_cls, m_start, activity);
-    if (!updater_local || jni_check_and_log(env, "NativeBridge.start")) goto done;
+    if (jni_check_and_log(env, "NativeBridge.start") || !updater_local) goto done;
 
     updater_cls = (*env)->GetObjectClass(env, updater_local);
-    if (!updater_cls || jni_check_and_log(env, "GetObjectClass(Updater)")) goto done;
+    if (jni_check_and_log(env, "GetObjectClass(Updater)") || !updater_cls) goto done;
 
     jmethodID m_check = (*env)->GetMethodID(env, updater_cls, "check", "()V");
+    if (jni_check_and_log(env, "GetMethodID(check)") || !m_check) goto done;
     jmethodID m_check_every = (*env)->GetMethodID(env, updater_cls, "checkEvery", "(J)V");
+    if (jni_check_and_log(env, "GetMethodID(checkEvery)") || !m_check_every) goto done;
     jmethodID m_install = (*env)->GetMethodID(env, updater_cls, "install", "()V");
+    if (jni_check_and_log(env, "GetMethodID(install)") || !m_install) goto done;
     jmethodID m_cancel = (*env)->GetMethodID(env, updater_cls, "cancel", "()V");
-    if (!m_check || !m_check_every || !m_install || !m_cancel ||
-        jni_check_and_log(env, "GetMethodID(Updater)")) {
-        goto done;
-    }
+    if (jni_check_and_log(env, "GetMethodID(cancel)") || !m_cancel) goto done;
 
     updater_global = (*env)->NewGlobalRef(env, updater_local);
-    if (!updater_global || jni_check_and_log(env, "NewGlobalRef(Updater)")) goto done;
+    if (jni_check_and_log(env, "NewGlobalRef(Updater)") || !updater_global) goto done;
 
     g_vm = vm;
     g_updater = updater_global;

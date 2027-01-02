@@ -3,13 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 base=${1:-$(git merge-base HEAD origin/main)}
-rust=false java=false notes=false device=false
+rust=false java=false notes=false device=false jni=false
 while IFS= read -r path; do
     case $path in
         '' | *.md | LICENSE | .gitignore | .cleanup | .github/* | scripts/format-java.sh | scripts/test-affected.sh) ;;
         # A Rust test reads State.java to compare both lists of states.
         android/*/State.java) rust=true java=true device=true ;;
         android/*) java=true device=true ;;
+        blood/c/* | tests/jni/* | scripts/test-blood-jni.sh) jni=true ;;
         blood/*) ;;
         tests/java/* | scripts/test-java.sh) java=true ;;
         scripts/notes.sh | scripts/manifest.sh) notes=true device=true ;;
@@ -24,12 +25,13 @@ while IFS= read -r path; do
         src/* | Cargo.*) rust=true ;;
         *)
             echo "$path has unknown impact"
-            rust=true java=true notes=true device=true
+            rust=true java=true notes=true device=true jni=true
             ;;
     esac
 done < <({ git diff --name-only --no-renames "$base" --; git ls-files --others --exclude-standard; } | sort -u)
-echo "Selected: rust=$rust java=$java notes=$notes"
+echo "Selected: rust=$rust java=$java notes=$notes jni=$jni"
 if $rust; then just test-rust; fi
 if $java; then just test-java; fi
 if $notes; then just test-notes; fi
+if $jni; then just test-jni; fi
 if $device; then echo "Also run: just test-device SERIAL"; fi
